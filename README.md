@@ -93,8 +93,8 @@ Compatible with all Sony mirrorless and compact cameras supporting the PlayMemor
 Clone this repository and run the bundled deployment script:
 
 ```bash
-git clone https://github.com/bonyback1/sony-pmca-ricoh-mod.git
-cd sony-pmca-ricoh-mod
+git clone https://github.com/Skaizek/sony-pmca-olymp-ep7-mod.git
+cd sony-pmca-olymp-ep7-mod
 
 # One-click install to camera (replace with your camera's IP)
 ./scripts/install.sh 192.168.1.100
