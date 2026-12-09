@@ -152,7 +152,7 @@ def generate_html_report(all_preset_summaries, output_path):
     lines.append("<body>")
     lines.append("<div class=\"container\">")
     lines.append("  <h1>📷 Sony A6300 vs Ricoh GR III Color Science Benchmark</h1>")
-    lines.append("  <div class=\"subhead\">Universal PMCA Ricoh Camera Mod (v1.4.0 / B2.2) • Ground Truth Comparison & Closed-Loop Calibration Report</div>")
+    lines.append("  <div class=\"subhead\">Universal PMCA Olympus EP7 Camera Mod (v1.4.0 / B2.2) • Ground Truth Comparison & Closed-Loop Calibration Report</div>")
 
     for s in all_preset_summaries:
         p_key = s["key"]

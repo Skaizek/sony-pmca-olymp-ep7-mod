@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-One-click Automated Patcher for Sony PMCA "Picture Effect+" -> "Ricoh Camera".
+One-click Automated Patcher for Sony PMCA "Picture Effect+" -> "Olympus EP7" camera looks.
 Decompiles official APK, injects Ricoh hardware ISP hook, patches controller,
 updates MenuData.xml titles, rebuilds, and signs.
 """
@@ -21,8 +21,20 @@ from sign_apk import sign_apk
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_SMALI = os.path.join(PROJECT_ROOT, 'src', 'smali', 'RicohHook.smali')
+SRC_CUSTOM_LUT_SMALI = os.path.join(PROJECT_ROOT, 'src', 'smali', 'CustomLut.smali')
 
 PATCH_FAILURES = []
+LENIENT = False
+ANY_VERSION = False
+SUPPORTED_BASE_VERSION = '1.31'
+# Cosmetic / micro-optimisation patches that depend on exact register allocation in the
+# base APK. With --lenient they may fail without stopping the build (colour hook unaffected).
+OPTIONAL_PATCHES = {
+    "PictureEffectPlusOptionMenuLayout.smali: configure live-view preview menu in onCreateView()",
+    "PictureEffectPlusOptionMenuLayout.smali: skip static sample PNG loading for live preview",
+    "PictureEffectPlusOptionMenuLayout.smali: remove duplicate mItemNameView.setText() in onItemSelected()",
+    "PictureEffectSpecialBaseMenuAdapter.smali: remove double getMenuItemDrawable() call",
+}
 
 def record_patch_status(success: bool, patch_name: str):
     if not success:
@@ -526,42 +538,47 @@ def patch_option_menu_layout_smali(layout_path):
         print("Successfully patched setFoooterGuide() to display Return guide instead of Exit Application")
 
     # 11a. Configure live-view preview menu in onCreateView() via RicohHook.setupLivePreviewMenu()
-    ocv_locals_pat = (
-        r'(\.method public onCreateView\(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;\)Landroid/view/View;\s*)'
-        r'\.locals 4\b'
-    )
-    content, c_ocv_locals = re.subn(ocv_locals_pat, r'\1.locals 5', content, count=1)
+    #      Register-agnostic: works whether the method ends right after the return (original
+    #      target APK) or has further branches after it, and whether it declares 4 or 5 locals.
+    LAYOUT_CLS = 'Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;'
+    ocv_head = r'(\.method public onCreateView\(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;\)Landroid/view/View;\s*)\.locals (\d+)\b'
+    m_loc = re.search(ocv_head, content)
+    if m_loc and int(m_loc.group(2)) < 5:
+        content = content[:m_loc.start()] + m_loc.group(1) + '.locals 5' + content[m_loc.end():]
+    m_loc = re.search(ocv_head, content)
+    ocv_locals_ok = bool(m_loc) and int(m_loc.group(2)) >= 5
 
-    ocv_ret_pat = (
-        r'(    const-string v1, "onCreateView optionMenuLayout"\s*'
-        r'invoke-static \{v1\}, Lcom/sony/imaging/app/util/PTag;->end\(Ljava/lang/String;\)V\s*(?:\.line \d+\s*)?)'
-        r'iget-object v1, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mCurrentView:Landroid/view/ViewGroup;\s*'
-        r'return-object v1\s*'
-        r'\.end method'
-    )
-    ocv_ret_repl = (
-        r'\1iget-object v0, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mCurrentView:Landroid/view/ViewGroup;\n\n'
-        r'    iget-object v1, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mBackgroundImageView:Landroid/widget/ImageView;\n\n'
-        r'    iget-object v2, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mItemNameView:Landroid/widget/TextView;\n\n'
-        r'    iget-object v3, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mGuideTextView:Landroid/widget/TextView;\n\n'
-        r'    iget-object v4, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mSpecialScreenView:Lcom/sony/imaging/app/base/menu/layout/SpecialScreenView;\n\n'
-        r'    invoke-static {v0, v1, v2, v3, v4}, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->setupLivePreviewMenu(Landroid/view/ViewGroup;Landroid/widget/ImageView;Landroid/widget/TextView;Landroid/widget/TextView;Landroid/view/View;)V\n\n'
-        r'    return-object v0\n'
-        r'.end method'
-    )
-    content, c_ocv_ret = re.subn(ocv_ret_pat, ocv_ret_repl, content, count=1)
+    c_ocv_ret = 0
+    if 'RicohHook;->setupLivePreviewMenu' not in content:
+        ocv_ret_pat = (
+            r'(const-string (v\d+), "onCreateView optionMenuLayout"\s*'
+            r'invoke-static \{\2\}, Lcom/sony/imaging/app/util/PTag;->end\(Ljava/lang/String;\)V\s*(?:\.line \d+\s*)?)'
+            r'iget-object (v\d+), p0, ' + re.escape(LAYOUT_CLS) + r'->mCurrentView:Landroid/view/ViewGroup;\s*'
+            r'return-object \3'
+        )
+        ocv_ret_repl = (
+            '\\1iget-object v0, p0, ' + LAYOUT_CLS + '->mCurrentView:Landroid/view/ViewGroup;\n\n'
+            '    iget-object v1, p0, ' + LAYOUT_CLS + '->mBackgroundImageView:Landroid/widget/ImageView;\n\n'
+            '    iget-object v2, p0, ' + LAYOUT_CLS + '->mItemNameView:Landroid/widget/TextView;\n\n'
+            '    iget-object v3, p0, ' + LAYOUT_CLS + '->mGuideTextView:Landroid/widget/TextView;\n\n'
+            '    iget-object v4, p0, ' + LAYOUT_CLS + '->mSpecialScreenView:Lcom/sony/imaging/app/base/menu/layout/SpecialScreenView;\n\n'
+            '    invoke-static {v0, v1, v2, v3, v4}, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->setupLivePreviewMenu(Landroid/view/ViewGroup;Landroid/widget/ImageView;Landroid/widget/TextView;Landroid/widget/TextView;Landroid/view/View;)V\n\n'
+            '    return-object v0'
+        )
+        content, c_ocv_ret = re.subn(ocv_ret_pat, lambda m: m.expand(ocv_ret_repl), content, count=1)
     record_patch_status(
-        c_ocv_locals > 0 and c_ocv_ret > 0 and 'RicohHook;->setupLivePreviewMenu' in content,
+        ocv_locals_ok and 'RicohHook;->setupLivePreviewMenu' in content,
         "PictureEffectPlusOptionMenuLayout.smali: configure live-view preview menu in onCreateView()"
     )
 
     # 11b. Skip static sample PNG loading in onItemSelected() and onResume() for live viewfinder preview
+    #      Matches any registers and either source field (mSelectedItemId / mPreviousSelectedeffect).
     static_bg_pat = (
-        r'\s*iget-object v0, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mBackgroundImageView:Landroid/widget/ImageView;\s*'
-        r'iget-object v1, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mSelectedItemId:Ljava/lang/String;\s*'
-        r'invoke-direct \{p0, v1\}, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->getBackgroundDrawable\(Ljava/lang/String;\)I\s*'
-        r'move-result v1\s*'
-        r'invoke-virtual \{v0, v1\}, Landroid/widget/ImageView;->setBackgroundResource\(I\)V'
+        r'\s*iget-object (v\d+), p0, ' + re.escape(LAYOUT_CLS) + r'->mBackgroundImageView:Landroid/widget/ImageView;\s*'
+        r'iget-object (v\d+), p0, ' + re.escape(LAYOUT_CLS) + r'->m(?:SelectedItemId|PreviousSelectedeffect):Ljava/lang/String;\s*'
+        r'invoke-direct \{p0, \2\}, ' + re.escape(LAYOUT_CLS) + r'->getBackgroundDrawable\(Ljava/lang/String;\)I\s*'
+        r'move-result \2\s*'
+        r'invoke-virtual \{\1, \2\}, Landroid/widget/ImageView;->setBackgroundResource\(I\)V'
     )
     content, c_bg = re.subn(static_bg_pat, '', content)
     record_patch_status(
@@ -570,23 +587,20 @@ def patch_option_menu_layout_smali(layout_path):
     )
 
     # 12. Remove duplicate mItemNameView.setText() in onItemSelected() (already updated by super.onItemSelected())
+    #     Only inside onItemSelected(), any registers.
     dup_title_pat = (
-        r'iput-object v0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mSelectedItemId:Ljava/lang/String;'
-        r'\s*(?:\.line \d+\s*)?'
-        r'iget-object v0, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mItemNameView:Landroid/widget/TextView;\s*'
-        r'iget-object v1, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mService:Lcom/sony/imaging/app/base/menu/BaseMenuService;\s*'
-        r'iget-object v2, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mSelectedItemId:Ljava/lang/String;\s*'
-        r'invoke-virtual \{v1, v2\}, Lcom/sony/imaging/app/base/menu/BaseMenuService;->getMenuItemText\(Ljava/lang/String;\)Ljava/lang/CharSequence;\s*'
-        r'move-result-object v1\s*'
-        r'invoke-virtual \{v0, v1\}, Landroid/widget/TextView;->setText\(Ljava/lang/CharSequence;\)V'
+        r'\s*iget-object (v\d+), p0, ' + re.escape(LAYOUT_CLS) + r'->mItemNameView:Landroid/widget/TextView;\s*'
+        r'iget-object (v\d+), p0, ' + re.escape(LAYOUT_CLS) + r'->mService:Lcom/sony/imaging/app/base/menu/BaseMenuService;\s*'
+        r'iget-object (v\d+), p0, ' + re.escape(LAYOUT_CLS) + r'->mSelectedItemId:Ljava/lang/String;\s*'
+        r'invoke-virtual \{\2, \3\}, Lcom/sony/imaging/app/base/menu/BaseMenuService;->getMenuItemText\(Ljava/lang/String;\)Ljava/lang/CharSequence;\s*'
+        r'move-result-object \2\s*'
+        r'invoke-virtual \{\1, \2\}, Landroid/widget/TextView;->setText\(Ljava/lang/CharSequence;\)V'
     )
-    # Note: the iput-object instruction is on p0: `iput-object v0, p0, ...`
-    dup_title_pat = dup_title_pat.replace(
-        'iput-object v0, Lcom/sony/imaging',
-        'iput-object v0, p0, Lcom/sony/imaging'
-    )
-    dup_title_repl = 'iput-object v0, p0, Lcom/sony/imaging/app/pictureeffectplus/shooting/layout/PictureEffectPlusOptionMenuLayout;->mSelectedItemId:Ljava/lang/String;'
-    content, c_dup_title = re.subn(dup_title_pat, dup_title_repl, content, count=1)
+    c_dup_title = 0
+    m_ois = re.search(r'\.method public onItemSelected\(Lcom/sony/imaging/app/base/menu/layout/SpecialScreenView;Landroid/view/View;IJ\)V[\s\S]*?\.end method', content)
+    if m_ois:
+        body, c_dup_title = re.subn(dup_title_pat, '', m_ois.group(0), count=1)
+        content = content[:m_ois.start()] + body + content[m_ois.end():]
     record_patch_status(c_dup_title > 0, "PictureEffectPlusOptionMenuLayout.smali: remove duplicate mItemNameView.setText() in onItemSelected()")
 
     # 13. Restore Ricoh filter cleanly in onPause() if user exits while holding C2
@@ -705,6 +719,9 @@ def patch_option_menu_adapter_smali(adapter_path):
         r'invoke-virtual \{v2, v1\}, Lcom/sony/imaging/app/base/menu/BaseMenuService;->getMenuItemDrawable\(Ljava/lang/String;\)Landroid/graphics/drawable/Drawable;\s*move-result-object v0)'
     )
     content, c_dec = re.subn(pat_double_decode, r'\2', content, count=1)
+    if c_dec == 0 and content.count('BaseMenuService;->getMenuItemDrawable(Ljava/lang/String;)') == 1:
+        print("Notice: PictureEffectSpecialBaseMenuAdapter already calls getMenuItemDrawable() once; nothing to remove")
+        c_dec = 1
     record_patch_status(c_dec > 0, "PictureEffectSpecialBaseMenuAdapter.smali: remove double getMenuItemDrawable() call")
 
     with open(adapter_path, 'w', encoding='utf-8') as f:
@@ -1148,18 +1165,24 @@ def patch_menu_icons(work_dir):
         print("Warning: src/icons directory not found, skipping icon patch.")
         return
 
+    from screen_assets import reproportion, STRETCH_TO_LONG
     replaced_count = 0
     for root, dirs, files in os.walk(work_dir):
         base = os.path.basename(root)
-        # drawable-long-* hold 1x1 placeholders; the A6300 only uses notlong.
-        if 'drawable' in base and 'notlong' in base:
-            for icon_name in os.listdir(src_icons_dir):
-                if icon_name.endswith('.png') and icon_name in files:
-                    src_path = os.path.join(src_icons_dir, icon_name)
-                    dst_path = os.path.join(root, icon_name)
-                    shutil.copyfile(src_path, dst_path)
-                    replaced_count += 1
-                    print(f"  Replaced icon: {os.path.relpath(dst_path, work_dir)}")
+        # src/icons are drawn for "notlong" screens (A6300, 3/4-width artwork); "long" screens
+        # (RX100 III, A7 II, ...) get the same icons stretched back by 4/3.
+        if 'drawable' not in base or ('notlong' not in base and 'long' not in base):
+            continue
+        for icon_name in os.listdir(src_icons_dir):
+            if icon_name.endswith('.png') and icon_name in files:
+                data = open(os.path.join(src_icons_dir, icon_name), 'rb').read()
+                if 'notlong' not in base:
+                    data = reproportion(data, STRETCH_TO_LONG)
+                dst_path = os.path.join(root, icon_name)
+                with open(dst_path, 'wb') as f:
+                    f.write(data)
+                replaced_count += 1
+                print(f"  Replaced icon: {os.path.relpath(dst_path, work_dir)}")
     print(f"Successfully patched {replaced_count} menu icons!")
 
 def patch_resources_arsc(arsc_path):
@@ -1206,23 +1229,24 @@ def patch_resources_arsc(arsc_path):
         'Effet de photo+', 'Efecto de foto+'
     }
 
-    simp_names = {'照片效果+', '照片\n效果+'}
-    trad_names = {'相片效果+', '相片\n效果+'}
+    simp_names = {'照片效果+', '照片\n效果+', '理光相机'}
+    trad_names = {'相片效果+', '相片\n效果+', '理光相機'}
+    target_names = set(target_names) | {'Ricoh Camera'}   # also rebrand an already-built Ricoh APK
 
     replaced_count = 0
     for idx in range(len(strings)):
         s = strings[idx]
         if s in simp_names:
-            strings[idx] = '理光相机'
+            strings[idx] = '奥林巴斯 EP7'
             replaced_count += 1
         elif s in trad_names:
-            strings[idx] = '理光相機'
+            strings[idx] = '奧林巴斯 EP7'
             replaced_count += 1
         elif s in target_names:
-            strings[idx] = 'Ricoh Camera'
+            strings[idx] = 'Olympus EP7'
             replaced_count += 1
 
-    print(f"Replaced {replaced_count} localized app titles in resources.arsc with adaptive multi-language names ('Ricoh Camera' / '理光相機' / '理光相机')")
+    print(f"Replaced {replaced_count} localized app titles in resources.arsc with adaptive multi-language names ('Olympus EP7' / '奧林巴斯 EP7' / '奥林巴斯 EP7')")
 
     def encode_str(s):
         u8 = s.encode('utf-8')
@@ -1416,7 +1440,7 @@ def patch_base_picture_effect_controller_smali(pec_path):
     with open(pec_path, 'r', encoding='utf-8') as f:
         content = f.read()
 
-    # Keep watercolor (Preset 5: Steve McCurry Kodachrome) in mSupportedPictureEffects on all HW versions
+    # Keep watercolor (Preset 5: Custom LUT) in mSupportedPictureEffects on all HW versions
     target_wc = """    :cond_3
     invoke-static {}, Lcom/sony/imaging/app/util/Environment;->getVersionOfHW()I
 
@@ -1440,13 +1464,59 @@ def patch_base_picture_effect_controller_smali(pec_path):
     with open(pec_path, 'w', encoding='utf-8') as f:
         f.write(content)
 
+def read_version_name(manifest_path):
+    """android:versionName from a binary (apktool -r) or text AndroidManifest.xml, or None."""
+    data = open(manifest_path, 'rb').read()
+    if data[:2] != b'\x03\x00':
+        m = re.search(rb'android:versionName="([^"]*)"', data)
+        return m.group(1).decode() if m else None
+    sp = 8
+    _, _, sp_size = struct.unpack_from('<HHI', data, sp)
+    sc, _, flags, ss, _ = struct.unpack_from('<IIIII', data, sp + 8)
+    offs = struct.unpack_from('<%dI' % sc, data, sp + 28)
+    utf8 = flags & 0x100
+
+    def S(i):
+        if i < 0 or i >= sc:
+            return None
+        q = sp + ss + offs[i]
+        if utf8:
+            q += 2 if data[q] & 0x80 else 1
+            n = data[q]; q += 1
+            if n & 0x80:
+                n = ((n & 0x7f) << 8) | data[q]; q += 1
+            return data[q:q + n].decode('utf-8', 'replace')
+        n = struct.unpack_from('<H', data, q)[0]
+        return data[q + 2:q + 2 + 2 * n].decode('utf-16le', 'replace')
+
+    q = sp + sp_size
+    while q + 8 <= len(data):
+        ct, _, cs = struct.unpack_from('<HHI', data, q)
+        if ct == 0x102 and S(struct.unpack_from('<i', data, q + 20)[0]) == 'manifest':
+            ast, asz, acnt = struct.unpack_from('<HHH', data, q + 24)
+            for k in range(acnt):
+                a = q + 16 + ast + k * asz
+                _, aname, araw = struct.unpack_from('<iii', data, a)
+                if S(aname) == 'versionName':
+                    return S(araw)
+            return None
+        q += cs
+    return None
+
+
 def run_cmd(cmd, cwd=None):
-    res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    # On Windows, apktool is a .bat wrapper; CreateProcess only finds it via its full path
+    exe = shutil.which(cmd[0])
+    if exe:
+        cmd = [exe] + list(cmd[1:])
+    # stdin=DEVNULL: the Windows apktool.bat ends with `pause` when run non-interactively,
+    # which would otherwise wait forever for a keypress hidden behind captured output
+    res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if res.returncode != 0:
         raise RuntimeError(f"Command failed ({' '.join(cmd)}):\n{res.stderr or res.stdout}")
     return res.stdout
 
-def patch_apk(input_apk, output_apk, custom_key=None, keep_work_dir=False):
+def patch_apk(input_apk, output_apk, custom_key=None, keep_work_dir=False, donor_apk=None):
     check_requirements()
 
     if not os.path.exists(input_apk):
@@ -1463,11 +1533,22 @@ def patch_apk(input_apk, output_apk, custom_key=None, keep_work_dir=False):
         print(f"==> [1/6] Decompiling {input_apk} (no-res mode) ...")
         run_cmd(['apktool', 'd', '-r', '-f', os.path.abspath(input_apk), '-o', work_dir])
 
+        # The smali patches target Picture Effect+ 1.31. Other versions (e.g. 1.30) can still match
+        # most patterns but produce an APK that restarts the camera, so refuse them by default.
+        base_ver = read_version_name(os.path.join(work_dir, 'AndroidManifest.xml')) or 'unknown'
+        print(f"    Picture Effect+ base version: {base_ver}")
+        if base_ver != SUPPORTED_BASE_VERSION and not ANY_VERSION:
+            raise RuntimeError(
+                f"Input is Picture Effect+ {base_ver}, but the patches are written for {SUPPORTED_BASE_VERSION}.\n"
+                f"A build from {base_ver} can restart the camera. Use Sony's original {SUPPORTED_BASE_VERSION} APK, or rebrand a "
+                f"working mod APK with tools/rebrand_apk.py. (--any-version overrides this check.)")
+
         # Step 2: Inject RicohHook.smali
         print("==> [2/6] Injecting RicohHook.smali ...")
         target_hook_dir = os.path.join(work_dir, 'smali', 'com', 'sony', 'imaging', 'app', 'pictureeffectplus', 'shooting', 'camera')
         os.makedirs(target_hook_dir, exist_ok=True)
         shutil.copyfile(SRC_SMALI, os.path.join(target_hook_dir, 'RicohHook.smali'))
+        shutil.copyfile(SRC_CUSTOM_LUT_SMALI, os.path.join(target_hook_dir, 'CustomLut.smali'))
 
         # Step 3: Patch Smali
         print("==> [3/7] Patching Smali controller, menu service, layout, key handlers, and AppRoot ...")
@@ -1563,6 +1644,11 @@ def patch_apk(input_apk, output_apk, custom_key=None, keep_work_dir=False):
             record_patch_status(False, "PictureEffectPlusDriveModeController.smali file not found")
 
         # Step 3.5: Strict Mode Validation
+        if LENIENT:
+            skipped = [f for f in PATCH_FAILURES if f in OPTIONAL_PATCHES]
+            for f in skipped:
+                print(f"⚠️  Lenient mode: skipping optional patch: {f}")
+            PATCH_FAILURES[:] = [f for f in PATCH_FAILURES if f not in OPTIONAL_PATCHES]
         if PATCH_FAILURES:
             fail_list = "\n".join(f"  - {f}" for f in PATCH_FAILURES)
             raise RuntimeError(f"Strict Patch Mode Failure: {len(PATCH_FAILURES)} patch(es) failed:\n{fail_list}")
@@ -1577,6 +1663,12 @@ def patch_apk(input_apk, output_apk, custom_key=None, keep_work_dir=False):
             print("Warning: assets/MenuData.xml not found, skipping menu update.")
 
         # Step 4.5: Update menu icons
+        # Sony ships Picture Effect+ stripped per screen type (1x1 placeholders for the other one);
+        # fill them so the app has icons on both "long" (RX100 III, A7 II) and "notlong" (A6300) cameras.
+        from screen_assets import fill_work_dir
+        st = fill_work_dir(work_dir, donor_apk)
+        print(f"Filled placeholder images: {st['donor']} from donor APK, {st['reproportioned']} re-proportioned, "
+              f"{st['copied']} copied, {st['left']} without source")
         patch_menu_icons(work_dir)
 
         # Step 5: Patch resources.arsc string pool
@@ -1597,14 +1689,14 @@ def patch_apk(input_apk, output_apk, custom_key=None, keep_work_dir=False):
         sign_apk(unsigned_apk, output_apk, pem_path=custom_key)
 
         print("\n" + "=" * 60)
-        print("🎉 SUCCESS! Modded Ricoh Camera APK built successfully!")
+        print("🎉 SUCCESS! Modded Olympus EP7 Camera APK built successfully!")
         print(f"Output APK: {os.path.abspath(output_apk)}")
-        print("Includes 5 Ricoh film presets:")
-        print("  1. 理光 GR 正片 (Ricoh Positive Film)")
-        print("  2. 理光负片    (Ricoh Negative Film)")
-        print("  3. 高对比黑白  (Ricoh High Contrast B&W)")
-        print("  4. 森山大道风  (Moriyama Daido Style)")
-        print("  5. 麦凯瑞 Kodachrome (Steve McCurry Kodachrome)")
+        print("Includes 5 Olympus EP7 presets:")
+        print("  1. Olympus EP7 Natural")
+        print("  2. Olympus EP7 Vivid")
+        print("  3. Olympus EP7 Portrait")
+        print("  4. Olympus EP7 Monotone")
+        print("  5. Custom LUT (your .cube from <SD>/EP7LUT)")
         print("\nInstall to camera using: ./scripts/install.sh <CAMERA_IP>")
         print("=" * 60 + "\n")
 
@@ -1613,14 +1705,24 @@ def patch_apk(input_apk, output_apk, custom_key=None, keep_work_dir=False):
             shutil.rmtree(work_dir, ignore_errors=True)
 
 def main():
-    parser = argparse.ArgumentParser(description="One-click Patcher: Sony Picture Effect+ -> Ricoh Camera")
+    parser = argparse.ArgumentParser(description="One-click Patcher: Sony Picture Effect+ -> Olympus EP7 Camera")
     parser.add_argument('-i', '--input', required=True, help="Path to original official PictureEffectPlus.apk")
-    parser.add_argument('-o', '--output', default="Ricoh_Camera.apk", help="Path to output signed APK (default: Ricoh_Camera.apk)")
+    parser.add_argument('-o', '--output', default="Olympus_EP7_Camera.apk", help="Path to output signed APK (default: Olympus_EP7_Camera.apk)")
     parser.add_argument('-k', '--key', default=None, help="Custom PEM signing key (auto-generated if omitted)")
     parser.add_argument('--keep', action='store_true', help="Keep temporary decompiled working directory")
+    parser.add_argument('--donor', help="Picture Effect+ APK with real images for your camera's screen type "
+                                        "(e.g. the copy pulled from your camera) to fill Sony's 1x1 placeholders")
+    parser.add_argument('--any-version', action='store_true',
+                        help="Patch a Picture Effect+ version other than 1.31 anyway (may restart the camera)")
+    parser.add_argument('--lenient', action='store_true',
+                        help="Allow the optional cosmetic menu patches (live-preview menu, duplicate title/drawable calls) to fail")
     args = parser.parse_args()
 
-    patch_apk(args.input, args.output, custom_key=args.key, keep_work_dir=args.keep)
+    global LENIENT, ANY_VERSION
+    LENIENT = args.lenient
+    ANY_VERSION = args.any_version
+
+    patch_apk(args.input, args.output, custom_key=args.key, keep_work_dir=args.keep, donor_apk=args.donor)
 
 if __name__ == '__main__':
     main()

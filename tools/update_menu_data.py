@@ -5,11 +5,11 @@ import os
 import sys
 
 FILTERS = {
-    'pop-color': ('理光 GR 正片', '理光 GR 正片'),
-    'retro-photo': ('理光负片', '理光负片'),
-    'richtone-mono': ('高对比黑白', '高对比黑白'),
-    'rough-mono': ('森山大道风', '森山大道风'),
-    'watercolor': ('麦凯瑞 Kodachrome', '麦凯瑞 Kodachrome')
+    'pop-color': ('Olympus EP7 Natural', 'Olympus EP7 Natural'),
+    'retro-photo': ('Olympus EP7 Vivid', 'Olympus EP7 Vivid'),
+    'richtone-mono': ('Olympus EP7 Portrait', 'Olympus EP7 Portrait'),
+    'rough-mono': ('Olympus EP7 Monotone', 'Olympus EP7 Monotone'),
+    'watercolor': ('Custom LUT', 'Custom LUT')
 }
 
 RICOH_ORDER = ['pop-color', 'retro-photo', 'richtone-mono', 'rough-mono', 'watercolor']
@@ -136,7 +136,7 @@ def update_menu_data(menu_file):
     print(f'MenuData updated successfully: {menu_file}')
 
 def main():
-    parser = argparse.ArgumentParser(description="Update MenuData.xml filter titles to Ricoh presets")
+    parser = argparse.ArgumentParser(description="Update MenuData.xml filter titles to Olympus EP7 presets")
     parser.add_argument('menu_file', help="Path to assets/MenuData.xml")
     args = parser.parse_args()
     update_menu_data(args.menu_file)

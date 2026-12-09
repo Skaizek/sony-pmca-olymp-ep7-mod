@@ -20,7 +20,7 @@ if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
     echo ""
     echo "示例:"
     echo "  $0 192.168.1.100"
-    echo "  $0 192.168.1.100 Ricoh_Camera.apk"
+    echo "  $0 192.168.1.100 Olympus_EP7_Camera.apk"
     echo ""
     echo "说明: 若不传参数，脚本将交互式提示输入相机 IP，并自动搜寻可用 APK。"
     exit 0
@@ -42,7 +42,8 @@ fi
 APK_PATH="$2"
 if [ -z "${APK_PATH}" ]; then
     # Search common names
-    for candidate in "${REPO_DIR}/Ricoh_Camera.apk" \
+    for candidate in "${REPO_DIR}/Olympus_EP7_Camera.apk" \
+                     "${REPO_DIR}/Ricoh_Camera.apk" \
                      "${REPO_DIR}/PictureEffectPlus_Ricoh.apk" \
                      "${REPO_DIR}/PictureEffectPlus_Ricoh_Compat.apk" \
                      "${REPO_DIR}/release/Ricoh_Camera.apk"; do
@@ -56,7 +57,7 @@ fi
 if [ -z "${APK_PATH}" ] || [ ! -f "${APK_PATH}" ]; then
     echo "❌ 错误: 未找到可安装的 APK 文件。"
     echo "   请通过参数指定 APK 路径: ./scripts/install.sh <CAMERA_IP> <PATH_TO_APK>"
-    echo "   或者先运行打包脚本: python3 tools/patch_apk.py -i <官方APK> -o Ricoh_Camera.apk"
+    echo "   或者先运行打包脚本: python3 tools/patch_apk.py -i <官方APK> -o Olympus_EP7_Camera.apk"
     exit 1
 fi
 
@@ -138,13 +139,13 @@ echo "${INSTALL_RES}"
 if echo "${INSTALL_RES}" | grep -q "Success"; then
     echo ""
     echo "=================================================================="
-    echo "🎉 安装成功！索尼相机已成功载入「理光相机」！"
-    echo "   请在相机主菜单中打开「应用程序列表」-> 启动「理光相机」即可享受："
-    echo "   1. 理光 GR 正片 (Ricoh Positive Film)"
-    echo "   2. 理光负片    (Ricoh Negative Film)"
-    echo "   3. 高对比黑白  (Ricoh High Contrast B&W)"
-    echo "   4. 森山大道风  (Moriyama Daido Style)"
-    echo "   5. 麦凯瑞 Kodachrome (Steve McCurry Kodachrome)"
+    echo "🎉 Installed! Open the camera's Application List and launch \"Olympus EP7\"."
+    echo "   Presets:"
+    echo "   1. Olympus EP7 Natural"
+    echo "   2. Olympus EP7 Vivid"
+    echo "   3. Olympus EP7 Portrait"
+    echo "   4. Olympus EP7 Monotone"
+    echo "   5. Custom LUT (your .cube from <SD>/EP7LUT)"
     echo "=================================================================="
 else
     echo ""

@@ -20,7 +20,14 @@ def find_openssl():
     path = shutil.which('openssl')
     if path:
         return path
-    for candidate in ['/opt/homebrew/bin/openssl', '/usr/local/bin/openssl', '/usr/bin/openssl']:
+    candidates = ['/opt/homebrew/bin/openssl', '/usr/local/bin/openssl', '/usr/bin/openssl']
+    if os.name == 'nt':
+        # Git for Windows and the common OpenSSL installers
+        for base in [os.environ.get('ProgramFiles', r'C:\Program Files'), os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')]:
+            candidates += [os.path.join(base, 'Git', 'usr', 'bin', 'openssl.exe'),
+                           os.path.join(base, 'Git', 'mingw64', 'bin', 'openssl.exe'),
+                           os.path.join(base, 'OpenSSL-Win64', 'bin', 'openssl.exe')]
+    for candidate in candidates:
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     return 'openssl'
@@ -50,9 +57,9 @@ def ensure_pem(pem_path=None):
         except Exception:
             pass
 
-    tmp_pem = tempfile.NamedTemporaryFile('w', suffix='.pem', delete=False)
-    tmp_pem_path = tmp_pem.name
-    tmp_pem.close()
+    # Generate the key once and keep it as tools/debug.pem, so every later build is signed
+    # with the same certificate and `adb install -r` can update the installed app.
+    tmp_pem_path = default_pem
     
     cmd = [
         openssl_bin, 'req', '-x509', '-newkey', 'rsa:2048',
@@ -65,7 +72,8 @@ def ensure_pem(pem_path=None):
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"Failed to generate debug certificate via OpenSSL: {res.stderr}")
-    return tmp_pem_path, True
+    print(f"Generated persistent signing key: {tmp_pem_path} (keep it to install future updates with adb install -r)")
+    return tmp_pem_path, False
 
 def sign_apk(input_apk_path, output_apk_path, pem_path=None):
     if not os.path.exists(input_apk_path):

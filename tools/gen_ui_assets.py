@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Ricoh Camera menu icons and preview images.
+"""Generate the Olympus EP7 menu icons and preview images.
 
 Output goes to src/icons/, using the exact original Sony resource names.
 tools/patch_apk.py (patch_menu_icons) then copies these files over the
@@ -31,20 +31,38 @@ RES = os.path.join(ROOT, 'decompiled/Sony_A6300_pictureeffectplus/res/drawable-n
 OUT = os.path.join(ROOT, 'src/icons')
 SMALI = os.path.join(ROOT, 'src/smali/RicohHook.smali')
 FONT = ('/System/Library/Fonts/Avenir Next Condensed.ttc', 2)   # Demi Bold (visual match to Sony weight)
+# Fallbacks when Avenir is not available (Windows / Linux); labels are then centred in the bubble
+FALLBACK_FONTS = [('C:/Windows/Fonts/ARIALNB.TTF', 0),
+                  ('/usr/share/fonts/truetype/liberation/LiberationSansNarrow-Bold.ttf', 0)]
+CENTRED = False
 ICON = 'p_16_dd_parts_pe_menu_icon_normal_%s.png'
 IMAGE = 'p_16_dd_parts_pe_image_%s.png'
 
 # resource suffix -> (label lines | official icon to copy, smali preset key, LB shift)
 SLOTS = [
-    ('pop_color',          {'copy': 'posterization'},      'pos',   0),
-    ('retro',              {'lines': ['Neg']},             'neg',   2),
-    ('rich_tone_mono',     {'copy': 'high_contrast_mono'}, 'hcbw',  0),
-    ('high_contrast_mono', {'lines': ['Daido']},           'daido', 0),
-    ('watercolor',         {'lines': ['Steve', 'McCurry']}, 'xpro', 0),
+    ('pop_color',          {'lines': ['Nat']},             'pos',   0),
+    ('retro',              {'lines': ['Vivid']},           'neg',   0),
+    ('rich_tone_mono',     {'lines': ['Port']},            'hcbw',  0),
+    ('high_contrast_mono', {'lines': ['Mono']},            'daido', 0),
+    ('watercolor',         {'lines': ['LUT']},             'xpro',  0),
 ]
 
 # ----------------------------------------------------------------- template
+BASE_APK = None
+
 def load_icons():
+    if BASE_APK:   # read Sony's official icons straight from a Picture Effect+ APK
+        import io, zipfile
+        out = {}
+        with zipfile.ZipFile(BASE_APK) as z:
+            for n in z.namelist():
+                if '/drawable-notlong-' in n and n.rsplit('/', 1)[-1].startswith(ICON.split('%s')[0]) and n.endswith('.png'):
+                    im = Image.open(io.BytesIO(z.read(n))).convert('RGBA')
+                    if im.size != (1, 1):
+                        out[n.split('normal_')[1][:-4]] = np.array(im)
+        if not out:
+            raise SystemExit('No notlong menu icons in %s - use an A6300-style (notlong) copy, e.g. 1.31' % BASE_APK)
+        return out
     return {f.split('normal_')[1][:-4]: np.array(Image.open(f).convert('RGBA'))
             for f in sorted(glob.glob(os.path.join(RES, ICON % '*')))}
 
@@ -110,7 +128,10 @@ def compose_icon(tmpl, lines):
     def place(a, x0, y0):
         h, w = a.shape
         text[y0:y0 + h, x0:x0 + w] = np.maximum(text[y0:y0 + h, x0:x0 + w], a[:H - y0, :W - x0])
-    if len(lines) == 1:
+    if len(lines) == 1 and CENTRED:
+        a, cap = render_label(lines[0], 20, 27)   # centred like Sony's lettering (x 22..51, centre 36.5)
+        place(a, int(round(36.5 - a.shape[1] / 2)), round(17 + (22 - cap) / 2))
+    elif len(lines) == 1:
         a, cap = render_label(lines[0], 21, 31)
         y0 = round(17 + (22 - cap) / 2)        # keep the optical centre at y~28
         place(a, 22, y0)
@@ -187,15 +208,26 @@ def load_source(path):
 # ----------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser()
-    import matplotlib
-    default_src = os.path.join(os.path.dirname(matplotlib.__file__), 'mpl-data/sample_data/grace_hopper.jpg')
-    ap.add_argument('--source', default=default_src)
+    ap.add_argument('--source', help='photo for the (unused with the live-preview menu) preview images')
     ap.add_argument('--sheet', help='write an x4 contact sheet here')
     ap.add_argument('--no-images', action='store_true')
+    ap.add_argument('--base-apk', help='Picture Effect+ APK to take Sony\'s icon template from (notlong copy, e.g. 1.31)')
     a = ap.parse_args()
+    global BASE_APK, FONT, CENTRED
+    BASE_APK = a.base_apk
+    if not os.path.exists(FONT[0]):
+        for f in FALLBACK_FONTS:
+            if os.path.exists(f[0]):
+                FONT, CENTRED = f, True
+                print('Avenir Next Condensed not found, using', f[0])
+                break
+        else:
+            raise SystemExit('No suitable font found (Avenir Next Condensed / Arial Narrow Bold / Liberation Sans Narrow Bold)')
     os.makedirs(OUT, exist_ok=True)
     icons = load_icons(); tmpl = clean_template(icons)
-    params = parse_smali(); src = load_source(a.source)
+    if not a.no_images and not a.source:
+        raise SystemExit('--source photo.jpg is required for preview images (or use --no-images)')
+    params = parse_smali(); src = load_source(a.source) if not a.no_images else None
     made_icons, made_imgs = [], []
     for res, spec, key, lb in SLOTS:
         if 'copy' in spec:
@@ -214,7 +246,7 @@ def main():
         k = 4; cell = 70 * k
         sheet = Image.new('RGB', (cell * 5, 60 * k * 2 + (480 if made_imgs else 0)), (0, 0, 0))
         for i, (res, *_r) in enumerate(SLOTS):
-            old = Image.open(os.path.join(RES, ICON % res)).convert('RGBA').resize((cell, 60 * k), Image.NEAREST)
+            old = Image.fromarray(icons[res]).resize((cell, 60 * k), Image.NEAREST)
             new = Image.fromarray(made_icons[i]).resize((cell, 60 * k), Image.NEAREST)
             sheet.paste(old, (i * cell, 0), old); sheet.paste(new, (i * cell, 60 * k), new)
             if made_imgs:

@@ -1,4 +1,6 @@
-# Sony PMCA Ricoh Film Simulation Camera Mod
+# Sony PMCA Olympus EP7 Colour Mod
+
+> Fork of the Sony PMCA Ricoh film-simulation mod with the five presets replaced by Olympus PEN E-P7 picture modes (Natural, Vivid, Portrait, Monotone, Standard). The hardware hook, build pipeline and testbench are unchanged. See [docs/OLYMPUS_EP7_LOOKS.md](docs/OLYMPUS_EP7_LOOKS.md) for how the looks were made.
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Sony%20PMCA%20%2F%20Android%204.1.2-blue?style=flat-square" alt="Platform">
@@ -8,7 +10,7 @@
   <img src="https://img.shields.io/badge/Testbench-29%2F29%20PASS%20(5--Tier)-brightgreen?style=flat-square" alt="Testbench">
 </p>
 
-Deeply transforms Sony's official "Picture Effect+" PlayMemories Camera App into a native-level **"Ricoh Camera"** through low-level hardware ISP hook and reverse engineering. By directly programming the **pre-ISP hardware White Balance shifts (LB/CC), 1024-point non-linear Gamma tone curves (with baked EV compensation), and row-sum normalized 3×3 RGB color matrices** into camera hardware registers, it faithfully reproduces the signature Ricoh GR split toning and filmic weight—delivering **zero shutter lag, artifact-free real-time EVF/LCD preview, and native high-speed continuous burst shooting**.
+Deeply transforms Sony's official "Picture Effect+" PlayMemories Camera App into a native-level **"Olympus EP7"** camera app through low-level hardware ISP hook and reverse engineering. By directly programming the **pre-ISP hardware White Balance shifts (LB/CC), 1024-point non-linear Gamma tone curves (with baked EV compensation), and row-sum normalized 3×3 RGB color matrices** into camera hardware registers, it reproduces the Olympus PEN E-P7 picture-mode colour—delivering **zero shutter lag, artifact-free real-time EVF/LCD preview, and native high-speed continuous burst shooting**.
 
 ---
 
@@ -48,17 +50,16 @@ Deeply transforms Sony's official "Picture Effect+" PlayMemories Camera App into
   Directly interfaces with Sony's proprietary library `com.sony.scalar.hardware.CameraEx` to write directly to hardware registers. Still capture executes via `SingleProcess` $\rightarrow$ `CameraEx.burstableTakePicture()`, completely bypassing slow software CPU RAW processing. Autofocus, shutter trigger, burst shooting, and live view operate with zero added latency.
 - 🌐 **Runtime Adaptive Multi-Language Engine (Zero-Config)**:
   - Dynamically perceives camera system locale via `Locale.getDefault()` without requiring separate APKs.
-  - Seamlessly and automatically renders native translations across app launcher icons, live view OSD badges, option menus, dial scrolling indicators, and help guides for **English & International** (`Ricoh Camera`, `Ricoh GR Positive Film`, `Ricoh Negative Film`, `High Contrast B&W`, `Moriyama Daido B&W`, `Steve McCurry`), **Traditional Chinese**, and **Simplified Chinese**.
-- 🌈 **Authentic Ricoh Split Toning & Color Reproduction**:
-  - **Pre-ISP Hardware WB Shifts**: Injects precise LB (Light Balance / amber-blue) and CC (Color Compensation / green-magenta) offsets, providing a warm slide base or gentle vintage negative undertone. Automatically restores user original WB upon exiting the app.
-  - **1024-Point Gamma Curve with Baked EV**: Baked -0.33 EV under-exposure in Positive Film and Moriyama B&W suppresses harsh blown-out highlights; baked +0.33 EV boost with lifted black floor in Negative Film replicates wide dynamic latitude analog print look.
-  - **Row-Sum Normalized 3×3 Color Matrix**: Working in synergy with pre-WB offsets and S-curves to achieve the hallmark Ricoh GR3 split toning: *"Cool cyan shadows, warm amber highlights"*.
-- 🎨 **5 Signature Ricoh & Documentary Film Presets**:
-  - **Ricoh Positive Film**: Authentic Ricoh GR Positive Film profile, decoupled from Sony's built-in creative styles. Features saturated cyan-blue skies, yellow-green foliage, gentle film contrast, and nuanced shadow gradations without clipping.
-  - **Ricoh Negative Film**: Matte film tone curve with lifted black level (~36), low contrast, subtle warm cast, and graceful highlight roll-off.
-  - **High Contrast B&W**: Accurate BT.601 luminance grayscale conversion combined with an aggressive S-curve, yielding an inky, high-density street look.
-  - **Moriyama Daido Style**: Heavy red-filter weighted monochrome channel mix, darkening blue skies, producing dramatic grain structure and raw monochrome street tension.
-  - **Steve McCurry Kodachrome**: Authentic Magnum master Steve McCurry Kodachrome documentary film profile. Features pure slide film blacks ($D_{\min} = 0$), baked-in -0.33 EV underexposure midtone shadow densification, steep slide contrast (slope 1.35), asymmetric Kodachrome color matrix, and warm golden-hour light balance (LB=+2), delivering the iconic National Geographic saturated warmth and dramatic storytelling tones.
+  - Renders preset names and help guides in **English** (`Olympus EP7`, `Olympus EP7 Natural`, `Vivid`, `Portrait`, `Monotone`, `Standard`), **Traditional Chinese**, and **Simplified Chinese**.
+- 🎨 **5 Olympus PEN E-P7 Presets** (decomposed into hardware Gamma + 3×3 matrix from LUTs built from Adobe's E-P7 camera-matching profiles):
+  - **Olympus EP7 Natural**: Olympus colour (richer yellows, greens and reds) with neutral tone.
+  - **Olympus EP7 Vivid**: Stronger saturation, bluer blues and hotter reds.
+  - **Olympus EP7 Portrait**: Brighter mid-tones (+~0.3 EV feel) and soft, light skin tones.
+  - **Olympus EP7 Monotone**: Neutral black & white (BT.601 luminance) with Natural tone.
+  - **Custom LUT**: Neutral by default, or **your own `.cube` from the SD card** (`EP7LUT` folder, parsed once on the camera and cached). See [docs/OLYMPUS_EP7_LOOKS.md](docs/OLYMPUS_EP7_LOOKS.md#your-own-lut-on-the-custom-lut-preset).
+
+![E-P7 looks on a colour chart](docs/images/Olympus_EP7_looks_preview.png)
+
 - 🔄 **Hardware Color State Protection**: Automatically resets identity matrices, WB shift registers, and default Gamma curves upon filter switching or application exit, preventing any persistent color cast on camera restarts.
 
 ---
@@ -115,14 +116,14 @@ This project includes a fully automated patch and build pipeline allowing users 
 brew install apktool
 
 # 2. Run the one-click build pipeline
-python3 tools/patch_apk.py -i /path/to/Sony_PictureEffectPlus.apk -o Ricoh_Camera.apk
+python3 tools/patch_apk.py -i /path/to/Sony_PictureEffectPlus.apk -o Olympus_EP7_Camera.apk --donor <Picture Effect+ pulled from your camera>.apk
 ```
 
 The pipeline automatically carries out:
 1. **Decompilation**: Unpacks base APK using `apktool d -r` (preserving binary resources to avoid aapt private symbol collisions).
 2. **Hook Injection**: Injects `src/smali/RicohHook.smali` into the application controller layer.
 3. **Smali Patching**: Applies control flow hooks to `PictureEffectPlusController.smali`, `BaseMenuService.smali`, `PictureEffectPlusOptionMenuLayout.smali`, and `AppRoot.smali`.
-4. **Menu Localization & Ordering**: Rewrites `assets/MenuData.xml` to inject Ricoh preset titles and elevate them to top priority.
+4. **Menu Localization & Ordering**: Rewrites `assets/MenuData.xml` to inject Olympus EP7 preset titles and elevate them to top priority.
 5. **Recompilation**: Rebuilds `classes.dex` and the final APK container via `apktool b`.
 6. **Legacy Signature Compatibility**: Runs `tools/sign_apk.py` to generate Android 4.1.2-compatible v1 JAR signatures.
 
@@ -185,7 +186,7 @@ For in-depth technical analysis and register maps, see [SONY_A6300_RICOH_FILTER_
 ## 📜 Disclaimer
 
 1. This project is an independent open-source reverse engineering and color science research project for study, educational, and technical exchange purposes only.
-2. "Sony", "PlayMemories Camera Apps", "PMCA", "Ricoh", and "GR" are registered trademarks of their respective owners. This project is not affiliated with, endorsed by, or sponsored by Sony Corporation or Ricoh Company, Ltd.
+2. "Sony", "PlayMemories Camera Apps", "PMCA", "Ricoh", "GR", "Olympus", "OM System" and "PEN" are registered trademarks of their respective owners. This project is not affiliated with, endorsed by, or sponsored by Sony Corporation or Ricoh Company, Ltd.
 3. Please respect local copyright laws. Do not redistribute proprietary vendor binaries. Any software or hardware modifications performed using these tools are done entirely at your own risk.
 
 ---

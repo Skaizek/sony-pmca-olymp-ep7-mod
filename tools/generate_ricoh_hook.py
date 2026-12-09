@@ -31,37 +31,33 @@ def make_filmic_curve(slope=1.2, toe_lift=0, shoulder_max=1023, center=0.5, ev_o
         pts.append(max(0, min(1023, round(scaled))))
     return pts
 
+def _cube_curve(name):
+    # Neutral-axis tone curve decomposed from an Olympus E-P7 LUT in the repo root
+    cube_path = os.path.join(os.path.dirname(__file__), "..", name)
+    if not os.path.exists(cube_path):
+        raise FileNotFoundError(f"Missing LUT: {cube_path}")
+    from tools.color_bench.decompose_cube import decompose_cube
+    return decompose_cube(cube_path)["gamma_1024"]
+
 def gen_curve_pos():
-    # Decomposed from authentic GR3-P-V3 Plady.cube
-    cube_path = os.path.join(os.path.dirname(__file__), "..", "GR3-P-V3 Plady.cube")
-    if os.path.exists(cube_path):
-        from tools.color_bench.decompose_cube import decompose_cube
-        return decompose_cube(cube_path)["gamma_1024"]
-    return make_filmic_curve(slope=1.25, toe_lift=4, shoulder_max=1020, center=0.48, ev_offset=-0.33)
+    # Slot 1 (pop-color): Olympus EP7 Natural
+    return _cube_curve("Olympus_EP7_Natural.cube")
 
 def gen_curve_neg():
-    # Decomposed from authentic GR3-N-V3 Plady.cube
-    cube_path = os.path.join(os.path.dirname(__file__), "..", "GR3-N-V3 Plady.cube")
-    if os.path.exists(cube_path):
-        from tools.color_bench.decompose_cube import decompose_cube
-        return decompose_cube(cube_path)["gamma_1024"]
-    return make_filmic_curve(slope=1.08, toe_lift=36, shoulder_max=985, center=0.50, ev_offset=0.33)
+    # Slot 2 (retro-photo): Olympus EP7 Vivid
+    return _cube_curve("Olympus_EP7_Vivid.cube")
 
 def gen_curve_hcbw():
-    # Ricoh High Contrast B&W: punchy contrast (slope=1.85), deep rich blacks preserving dark textures
-    return make_filmic_curve(slope=1.85, toe_lift=0, shoulder_max=1023, center=0.50, ev_offset=0.0)
+    # Slot 3 (richtone-mono): Olympus EP7 Portrait
+    return _cube_curve("Olympus_EP7_Portrait.cube")
 
 def gen_curve_daido():
-    # Moriyama Daido: gritty, high-contrast graphic street B&W (slope=2.38), -0.33 EV baked in
-    return make_filmic_curve(slope=2.38, toe_lift=0, shoulder_max=1023, center=0.50, ev_offset=-0.33)
+    # Slot 4 (rough-mono): Olympus EP7 Monotone - Natural tone, grayscale matrix
+    return _cube_curve("Olympus_EP7_Natural.cube")
 
 def gen_curve_xpro():
-    # Decomposed directly from authentic Leica_SteveMcCurry.cube
-    cube_path = os.path.join(os.path.dirname(__file__), "..", "Leica_SteveMcCurry.cube")
-    if os.path.exists(cube_path):
-        from tools.color_bench.decompose_cube import decompose_cube
-        return decompose_cube(cube_path)["gamma_1024"]
-    return make_filmic_curve(slope=1.35, toe_lift=0, shoulder_max=1020, center=0.46, ev_offset=0.0)
+    # Slot 5 (watercolor): Custom LUT - neutral (identity) unless a .cube is on the card
+    return _cube_curve("Olympus_EP7_Standard.cube")
 
 curves = {
     'pos': pts_to_bytes(gen_curve_pos()),
@@ -164,27 +160,27 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
 
     const/16 v0, 0x9
 
-    # 1. Positive Film Matrix (991, 203, -170, -21, 1059, -14, 48, 260, 716)
+    # 1. Olympus EP7 Natural Matrix (1178, -170, 16, 18, 986, 20, -45, -33, 1102)
     new-array v1, v0, [I
     fill-array-data v1, :array_pos_matrix
     sput-object v1, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->sPositiveFilmMatrix:[I
 
-    # 2. Negative Film Matrix (848, -54, 230, 169, 641, 214, 66, 278, 680)
+    # 2. Olympus EP7 Vivid Matrix (1248, -197, -27, 20, 961, 43, -41, -75, 1140)
     new-array v1, v0, [I
     fill-array-data v1, :array_neg_matrix
     sput-object v1, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->sNegativeFilmMatrix:[I
 
-    # 3. High Contrast B&W Matrix
+    # 3. Olympus EP7 Portrait Matrix (1215, -174, -17, 44, 963, 17, -20, -51, 1095)
     new-array v1, v0, [I
     fill-array-data v1, :array_hcbw_matrix
     sput-object v1, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->sHighContrastBwMatrix:[I
 
-    # 4. Moriyama Daido Matrix
+    # 4. Olympus EP7 Monotone Matrix (BT.601 luma 276, 633, 115)
     new-array v1, v0, [I
     fill-array-data v1, :array_daido_matrix
     sput-object v1, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->sMoriyamaMatrix:[I
 
-    # 5. Leica Steve McCurry Matrix (1118, -62, -32, -23, 1070, -23, -45, -29, 1098)
+    # 5. Custom LUT fallback matrix (neutral identity)
     new-array v1, v0, [I
     fill-array-data v1, :array_xpro_matrix
     sput-object v1, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->sCrossProcessMatrix:[I
@@ -198,67 +194,67 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
 
     :array_pos_matrix
     .array-data 4
-        0x3df
-        0xcb
+        0x49a
         -0xaa
-        -0x15
-        0x423
-        -0xe
-        0x30
-        0x104
-        0x2cc
+        0x10
+        0x12
+        0x3da
+        0x14
+        -0x2d
+        -0x21
+        0x44e
     .end array-data
 
     :array_neg_matrix
     .array-data 4
-        0x350
-        -0x36
-        0xe6
-        0xa9
-        0x281
-        0xd6
-        0x42
-        0x116
-        0x2a8
+        0x4e0
+        -0xc5
+        -0x1b
+        0x14
+        0x3c1
+        0x2b
+        -0x29
+        -0x4b
+        0x474
     .end array-data
 
     :array_hcbw_matrix
     .array-data 4
-        0x114
-        0x279
-        0x73
-        0x114
-        0x279
-        0x73
-        0x114
-        0x279
-        0x73
+        0x4bf
+        -0xae
+        -0x11
+        0x2c
+        0x3c3
+        0x11
+        -0x14
+        -0x33
+        0x447
     .end array-data
 
     :array_daido_matrix
     .array-data 4
-        0x271
-        0x182
-        0xd
-        0x271
-        0x182
-        0xd
-        0x271
-        0x182
-        0xd
+        0x114
+        0x279
+        0x73
+        0x114
+        0x279
+        0x73
+        0x114
+        0x279
+        0x73
     .end array-data
 
     :array_xpro_matrix
     .array-data 4
-        0x45e
-        -0x3e
-        -0x20
-        -0x17
-        0x42e
-        -0x17
-        -0x2d
-        -0x1d
-        0x44a
+        0x400
+        0x0
+        0x0
+        0x0
+        0x400
+        0x0
+        0x0
+        0x0
+        0x400
     .end array-data
 
     :array_id_matrix
@@ -407,6 +403,19 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_5
 
+    # Custom LUT slot: custom .cube from <sdcard>/EP7LUT if present (CustomLut.smali)
+    :try_start_clm
+    invoke-static {{}}, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/CustomLut;->getMatrix()[I
+    move-result-object v0
+    :try_end_clm
+    .catch Ljava/lang/Throwable; {{:try_start_clm .. :try_end_clm}} :catch_clm
+    if-eqz v0, :cond_wc_matrix_builtin
+    return-object v0
+
+    :catch_clm
+    move-exception v0
+
+    :cond_wc_matrix_builtin
     sget-object v0, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->sCrossProcessMatrix:[I
     return-object v0
 
@@ -487,6 +496,19 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_9
 
+    # Custom LUT slot: custom .cube tone curve if present (CustomLut.smali)
+    :try_start_clg
+    invoke-static {{}}, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/CustomLut;->getGamma()[B
+    move-result-object v0
+    :try_end_clg
+    .catch Ljava/lang/Throwable; {{:try_start_clg .. :try_end_clg}} :catch_clg
+    if-eqz v0, :cond_wc_gamma_builtin
+    return-object v0
+
+    :catch_clg
+    move-exception v0
+
+    :cond_wc_gamma_builtin
     sget-object v0, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->sGammaXpro:[B
     if-nez v0, :cond_8
     const/16 v0, 0x800
@@ -542,7 +564,7 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     invoke-virtual {{v0, p0}}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0
     if-eqz v0, :cond_xpro
-    const/4 v0, 0x2
+    const/4 v0, 0x0
     return v0
 
     :cond_xpro
@@ -655,7 +677,7 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     # Safe logging
     new-instance v1, Ljava/lang/StringBuilder;
     invoke-direct {{v1}}, Ljava/lang/StringBuilder;-><init>()V
-    const-string v2, "Applying Ricoh preset for: "
+    const-string v2, "Applying Olympus EP7 preset for: "
     invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
     move-result-object v1
     invoke-virtual {{v1, p2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
@@ -1002,7 +1024,7 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     const/4 v2, 0x1
     sput-boolean v2, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->sIsRicohActive:Z
     const-string v2, "RicohHook"
-    const-string v3, "Ricoh preset applied successfully."
+    const-string v3, "Olympus EP7 preset applied successfully."
     invoke-static {{v2, v3}}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
 
     const/4 v0, 0x1
@@ -1036,7 +1058,7 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
 
     :cond_0
     const-string v0, "RicohHook"
-    const-string v1, "Resetting Ricoh effects to neutral..."
+    const-string v1, "Resetting Olympus EP7 effects to neutral..."
     invoke-static {{v0, v1}}, Landroid/util/Log;->i(Ljava/lang/String;Ljava/lang/String;)I
 
     invoke-static {{p0}}, Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/RicohHook;->getCameraEx(Lcom/sony/imaging/app/pictureeffectplus/shooting/camera/PictureEffectPlusController;)Lcom/sony/scalar/hardware/CameraEx;
@@ -1320,17 +1342,17 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
 
     const/4 v1, 0x1
     if-ne v0, v1, :cond_simp
-    const-string v0, "\u7406\u5149\u76f8\u6a5f"
+    const-string v0, "奧林巴斯 EP7"
     return-object v0
 
     :cond_simp
     const/4 v1, 0x2
     if-ne v0, v1, :cond_eng
-    const-string v0, "\u7406\u5149\u76f8\u673a"
+    const-string v0, "奥林巴斯 EP7"
     return-object v0
 
     :cond_eng
-    const-string v0, "Ricoh Camera"
+    const-string v0, "Olympus EP7"
     return-object v0
 .end method
 
@@ -1351,10 +1373,10 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_neg
     if-nez v1, :cond_pop_zh
-    const-string v0, "Ricoh GR Positive Film"
+    const-string v0, "Olympus EP7 Natural"
     return-object v0
     :cond_pop_zh
-    const-string v0, "\u7406\u5149 GR \u6b63\u7247"
+    const-string v0, "Olympus EP7 自然"
     return-object v0
 
     :cond_check_neg
@@ -1364,15 +1386,15 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_hcbw
     if-nez v1, :cond_neg_zh
-    const-string v0, "Ricoh Negative Film"
+    const-string v0, "Olympus EP7 Vivid"
     return-object v0
     :cond_neg_zh
     const/4 v0, 0x1
     if-ne v1, v0, :cond_neg_cn
-    const-string v0, "\u7406\u5149 \u8ca0\u7247"
+    const-string v0, "Olympus EP7 鮮豔"
     return-object v0
     :cond_neg_cn
-    const-string v0, "\u7406\u5149 \u8d1f\u7247"
+    const-string v0, "Olympus EP7 鲜艳"
     return-object v0
 
     :cond_check_hcbw
@@ -1382,15 +1404,15 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_daido
     if-nez v1, :cond_hcbw_zh
-    const-string v0, "High Contrast B&W"
+    const-string v0, "Olympus EP7 Portrait"
     return-object v0
     :cond_hcbw_zh
     const/4 v0, 0x1
     if-ne v1, v0, :cond_hcbw_cn
-    const-string v0, "\u9ad8\u5c0d\u6bd4\u9ed1\u767d"
+    const-string v0, "Olympus EP7 人像"
     return-object v0
     :cond_hcbw_cn
-    const-string v0, "\u9ad8\u5bf9\u6bd4\u9ed1\u767d"
+    const-string v0, "Olympus EP7 人像"
     return-object v0
 
     :cond_check_daido
@@ -1400,15 +1422,15 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_xpro
     if-nez v1, :cond_daido_zh
-    const-string v0, "Moriyama Daido B&W"
+    const-string v0, "Olympus EP7 Monotone"
     return-object v0
     :cond_daido_zh
     const/4 v0, 0x1
     if-ne v1, v0, :cond_daido_cn
-    const-string v0, "\u68ee\u5c71\u5927\u9053\u98a8"
+    const-string v0, "Olympus EP7 單色"
     return-object v0
     :cond_daido_cn
-    const-string v0, "\u68ee\u5c71\u5927\u9053\u98ce"
+    const-string v0, "Olympus EP7 单色"
     return-object v0
 
     :cond_check_xpro
@@ -1418,15 +1440,15 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_rawjpeg
     if-nez v1, :cond_xpro_zh
-    const-string v0, "Steve McCurry"
+    const-string v0, "Custom LUT"
     return-object v0
     :cond_xpro_zh
     const/4 v0, 0x1
     if-ne v1, v0, :cond_xpro_cn
-    const-string v0, "\u9ea5\u51f1\u745e Kodachrome"
+    const-string v0, "自訂 LUT"
     return-object v0
     :cond_xpro_cn
-    const-string v0, "\u9ea6\u51ef\u745e Kodachrome"
+    const-string v0, "自定义 LUT"
     return-object v0
 
     :cond_check_rawjpeg
@@ -1478,10 +1500,10 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_neg
     if-nez v1, :cond_guide_pop_zh
-    const-string v0, "Ricoh GR Positive Film color effect"
+    const-string v0, "Olympus EP7 Natural picture mode colour"
     return-object v0
     :cond_guide_pop_zh
-    const-string v0, "\u7406\u5149 GR \u6b63\u7247\u8272\u5f69\u6548\u679c (Ricoh Positive Film)"
+    const-string v0, "Olympus EP7 自然色彩模式 (Natural)"
     return-object v0
 
     :cond_check_neg
@@ -1491,15 +1513,15 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_hcbw
     if-nez v1, :cond_guide_neg_zh
-    const-string v0, "Ricoh Negative Film vintage color effect"
+    const-string v0, "Olympus EP7 Vivid picture mode: saturated colour"
     return-object v0
     :cond_guide_neg_zh
     const/4 v0, 0x1
     if-ne v1, v0, :cond_guide_neg_cn
-    const-string v0, "\u7406\u5149 \u8ca0\u7247\u81a0\u7247\u8272\u5f69\u6548\u679c (Ricoh Negative Film)"
+    const-string v0, "Olympus EP7 鮮豔色彩模式 (Vivid)"
     return-object v0
     :cond_guide_neg_cn
-    const-string v0, "\u7406\u5149 \u8d1f\u7247\u80f6\u7247\u8272\u5f69\u6548\u679c (Ricoh Negative Film)"
+    const-string v0, "Olympus EP7 鲜艳色彩模式 (Vivid)"
     return-object v0
 
     :cond_check_hcbw
@@ -1509,15 +1531,15 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_daido
     if-nez v1, :cond_guide_hcbw_zh
-    const-string v0, "High Contrast B&W monochrome film effect"
+    const-string v0, "Olympus EP7 Portrait picture mode: soft, bright skin tones"
     return-object v0
     :cond_guide_hcbw_zh
     const/4 v0, 0x1
     if-ne v1, v0, :cond_guide_hcbw_cn
-    const-string v0, "\u9ad8\u5c0d\u6bd4\u9ed1\u767d\u81a0\u7247\u6548\u679c (Ricoh High Contrast B&W)"
+    const-string v0, "Olympus EP7 人像模式：柔和明亮膚色 (Portrait)"
     return-object v0
     :cond_guide_hcbw_cn
-    const-string v0, "\u9ad8\u5bf9\u6bd4\u9ed1\u767d\u80f6\u7247\u6548\u679c (Ricoh High Contrast B&W)"
+    const-string v0, "Olympus EP7 人像模式：柔和明亮肤色 (Portrait)"
     return-object v0
 
     :cond_check_daido
@@ -1527,15 +1549,15 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_xpro
     if-nez v1, :cond_guide_daido_zh
-    const-string v0, "Moriyama Daido rough high contrast B&W"
+    const-string v0, "Olympus EP7 Monotone black & white"
     return-object v0
     :cond_guide_daido_zh
     const/4 v0, 0x1
     if-ne v1, v0, :cond_guide_daido_cn
-    const-string v0, "\u68ee\u5c71\u5927\u9053\u98a8\u7c97\u7cf2\u9ad8\u5c0d\u6bd4\u9ed1\u767d (Moriyama Daido B&W)"
+    const-string v0, "Olympus EP7 單色黑白 (Monotone)"
     return-object v0
     :cond_guide_daido_cn
-    const-string v0, "\u68ee\u5c71\u5927\u9053\u98ce\u7c97\u7c9d\u9ad8\u5bf9\u6bd4\u9ed1\u767d (Moriyama Daido B&W)"
+    const-string v0, "Olympus EP7 单色黑白 (Monotone)"
     return-object v0
 
     :cond_check_xpro
@@ -1545,15 +1567,15 @@ smali_content = f'''.class public Lcom/sony/imaging/app/pictureeffectplus/shooti
     move-result v0
     if-eqz v0, :cond_check_guide_rawjpeg
     if-nez v1, :cond_guide_xpro_zh
-    const-string v0, "Authentic Leica Steve McCurry warm documentary profile"
+    const-string v0, "Your own .cube from the EP7LUT folder on the SD card (neutral if none)"
     return-object v0
     :cond_guide_xpro_zh
     const/4 v0, 0x1
     if-ne v1, v0, :cond_guide_xpro_cn
-    const-string v0, "\u5f95\u5361\u5b98\u65b9 Steve McCurry \u7d93\u5178\u6696\u91d1\u5fb7\u5473\u7d00\u5be6\u8272\u5f69"
+    const-string v0, "SD 卡 EP7LUT 資料夾中的自訂 .cube（無檔案時為中性色彩）"
     return-object v0
     :cond_guide_xpro_cn
-    const-string v0, "\u5f95\u5361\u5b98\u65b9 Steve McCurry \u7ecf\u5178\u6696\u91d1\u5fb7\u5473\u7eaa\u5b9e\u8272\u5f69"
+    const-string v0, "SD 卡 EP7LUT 文件夹中的自定义 .cube（无文件时为中性色彩）"
     return-object v0
 
     :cond_check_guide_rawjpeg

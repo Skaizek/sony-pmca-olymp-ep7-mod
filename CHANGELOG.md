@@ -5,6 +5,77 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.4-olympus-ep7] - 2026-12-09
+
+### Changed
+- New preset menu icons **Nat / Vivid / Port / Mono / LUT** (replacing the Ricoh "Pos / Neg / HC BW / Daido / Steve McCurry" artwork), drawn on Sony's own bubble template with Sony's 4-bit palette and halo; lettering centred like Sony's (x 22..51).
+- `tools/gen_ui_assets.py`: runs without macOS - falls back to Arial Narrow Bold (Windows) or Liberation Sans Narrow Bold (Linux) with centred labels; `--base-apk` reads Sony's icon template straight from a Picture Effect+ APK (notlong copy, e.g. 1.31); no bundled default photo for preview images (pass `--source`, or `--no-images`).
+  `python3 tools/gen_ui_assets.py --base-apk <Picture Effect+ 1.31>.apk --no-images`
+
+## [2.4.3-olympus-ep7] - 2026-12-09
+
+### Fixed
+- **Missing app and menu icons** on "long"-screen cameras (RX100 III, A7 II, ...). Sony's store ships Picture Effect+ stripped per screen type: the 1.31 copy (from an A6300) has real images only in `drawable-notlong-nodpi` and 1x1 placeholders in `drawable-long-nodpi`; a 1.30 copy from an RX100 III is the reverse. New `tools/screen_assets.py` fills every placeholder:
+  1. from a donor APK (`--donor`, e.g. the Picture Effect+ copy pulled from your own camera), else
+  2. from the other folder, re-proportioned by 4/3 (notlong art is long art squeezed to 3/4 width; matches Sony's own pairs within resampling noise), else copied unchanged if Pillow is missing.
+  Used automatically by `patch_apk.py` and `rebrand_apk.py`; also runs stand-alone on a built APK (`python3 tools/screen_assets.py -i built.apk -o fixed.apk --donor camera.apk`).
+- Mod preset icons (`src/icons`) are now also written to `drawable-long-*`, stretched by 4/3.
+
+## [2.4.2-olympus-ep7] - 2026-12-09
+
+### Fixed
+- Custom LUT on cameras whose storage lists the long file name but only opens the FAT 8.3 alias (seen on A7 II: `FileNotFoundException ... Olympus_EP7_Custom.cube`). The loader now tries the listed name, then `NAME~1.CUB` .. `~4`. If nothing opens, `ERROR.TXT` says to rename the file to a short name such as `CUSTOM.CUB`.
+
+## [2.4.1-olympus-ep7] - 2026-12-09
+
+### Changed
+- Preset 5 renamed **Olympus EP7 Standard -> Custom LUT** (EN "Custom LUT", zh-TW "自訂 LUT", zh-CN "自定义 LUT"), with help text pointing to the `EP7LUT` folder. Menu titles, build/install output, icon label (`LUT`) and docs updated.
+- Added `Olympus_EP7_Custom.cube` (E-P7 Color Profile 2 + Midtones -1, fitted from matched ColorChecker SG shots) and `Olympus_EP7_Custom_from_Natural.cube`.
+
+## [2.4.0-olympus-ep7] - 2026-12-09
+
+### Added
+- **Custom LUT on the Standard preset**: put one `.cube` in `<SD card>/EP7LUT/`; the camera parses it, fits the 1024-point curve + 3x3 matrix (same maths as `decompose_cube.py`, bit-identical results) and caches them in `EP7LUT/STANDARD.TXT` for fast later launches. Errors go to `EP7LUT/ERROR.TXT`; Standard then stays neutral.
+  - `src/smali/CustomLut.smali` (new isolated class), injected by both `patch_apk.py` and `rebrand_apk.py`.
+  - `RicohHook` Standard branches of `getRGBMatrix()` / `getGammaBytes()` ask `CustomLut` first inside a catch-all, falling back to the built-in neutral data.
+  - `tools/custom_lut/`: Java reference, `smali_sim.py` (register-format checker + interpreter for the smali), `test_custom_lut.py` (runs the smali on .cube files and compares with the PC decomposer).
+- Standard preset help text mentions the `EP7LUT` folder (EN / zh-TW / zh-CN).
+
+### Notes
+- `tools/testbench` Tier 1 treats `cmpg/cmpl-double` results as 64-bit; `CustomLut.smali` keeps a spare register after every comparison result so it passes that check (real Dalvik is unaffected either way).
+
+## [2.3.0-olympus-ep7] - 2026-12-08
+
+### Changed
+- Replaced all five Ricoh / documentary presets with Olympus PEN E-P7 picture modes:
+  - `pop-color` → **Olympus EP7 Natural** (matrix 1178,-170,16 / 18,986,20 / -45,-33,1102)
+  - `retro-photo` → **Olympus EP7 Vivid** (matrix 1248,-197,-27 / 20,961,43 / -41,-75,1140), LB shift +2 → 0
+  - `richtone-mono` → **Olympus EP7 Portrait** (matrix 1215,-174,-17 / 44,963,17 / -20,-51,1095)
+  - `rough-mono` → **Olympus EP7 Monotone** (BT.601 luma 276,633,115, Natural tone)
+  - `watercolor` → **Olympus EP7 Standard** (identity matrix, identity tone)
+- Renamed app title, preset names and help guides (EN / zh-TW / zh-CN), MenuData titles, build output name (`Olympus_EP7_Camera.apk`), install script messages and colour-bench presets. Internal class/method names (`RicohHook`, `sGammaDaido`, …) are unchanged.
+
+### Added
+- `Olympus_EP7_Natural.cube`, `Olympus_EP7_Vivid.cube`, `Olympus_EP7_Portrait.cube`, `Olympus_EP7_Standard.cube` (33³, neutral sRGB in → E-P7 look out).
+- `tools/color_bench/dcp/` — DCP parser and DCP → .cube converter used to build them.
+- `docs/OLYMPUS_EP7_LOOKS.md` and a colour-chart preview.
+
+### Added (recolour / rebrand path)
+- `tools/rebrand_apk.py`: rebrand a working mod APK (e.g. `PictureEffectPlus_Ricoh.apk`) as Olympus EP7 — swaps only `RicohHook.smali`, MenuData titles and the app name, keeps all patched Sony code from the working APK.
+- `patch_apk.py` now checks the base version: the patches target Picture Effect+ **1.31**; other versions (e.g. 1.30 pulled from an RX100 III) are refused because their builds can restart the camera (`--any-version` overrides).
+- `tools/recolor_apk.py` + `tools/dexpatch.py`: recolour an already-built, known-working mod APK (e.g. `PictureEffectPlus_Ricoh.apk`) with the Olympus EP7 presets by overwriting only matrix / tone-curve / LB data inside `classes.dex` — no decompile, no rebuild. Preset names stay as in the source APK.
+- `tools/debug.pem`: the key `PictureEffectPlus_Olympus_EP7.apk` was signed with, so later builds can update it with `adb install -r`.
+
+### Fixed
+- Windows: `patch_apk.py` now resolves `apktool.bat` via `shutil.which` (was `FileNotFoundError: [WinError 2]`), and `sign_apk.py` also looks for `openssl.exe` from Git for Windows / OpenSSL-Win64.
+- Windows: apktool is run with stdin closed, so the `pause` at the end of `apktool.bat` no longer hangs the build at step [1/6].
+- Option-menu patches (live-preview menu, static sample PNG removal, duplicate title) are now register-agnostic and also match Picture Effect+ builds pulled from cameras (e.g. onCreateView with 5 locals and a trailing branch). The adapter patch treats an already-single getMenuItemDrawable() call as done.
+- Signing: an auto-generated key is now saved as `tools/debug.pem` and reused, so rebuilt APKs can update the installed app (`adb install -r`) instead of failing with INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES.
+- `--lenient` flag (fallback, normally no longer needed): lets the four cosmetic option-menu patches (live-preview menu, duplicate title/drawable calls) fail on APK versions with different register allocation, while every other patch stays strict.
+
+### Not yet updated
+- Menu icons and preview images in `src/icons/` still show the old Ricoh artwork. `tools/gen_ui_assets.py` has the new labels (Nat / Vivid / Port / Mono / Std); regenerate on macOS with the decompiled base APK present.
+
 ## [2.2.0] - 2026-11-24 (B3.2)
 
 ### Added & Enhanced (Instant C2 / Delete Hold-to-Compare Before/After Viewfinder Preview)

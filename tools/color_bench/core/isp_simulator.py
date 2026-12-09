@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 ISP Simulator: Faithfully reproduces the Sony BIONZ X ISP processing steps
-configured by RicohHook in PMCA:
+configured by the hook (RicohHook class) in PMCA:
 1. Pre-ISP Hardware White Balance Shift (LB/CC)
 2. 3x3 RGB Color Matrix (Q10 fixed-point)
 3. 1024-Point 10-bit ExtendedGammaTable tone mapping
@@ -16,51 +16,51 @@ from tools.generate_ricoh_hook import (
 # Preset configuration in current codebase
 PRESETS_CONFIG = {
     'pop-color': {
-        'name': 'Ricoh GR Positive Film (理光 GR 正片)',
+        'name': 'Olympus EP7 Natural',
         'matrix': np.array([
-            [991, 203, -170],
-            [-21, 1059, -14],
-            [48, 260, 716]
+            [1178, -170, 16],
+            [18, 986, 20],
+            [-45, -33, 1102]
         ], dtype=np.float64),
         'curve_gen': gen_curve_pos,
         'wb': {'lb': 0, 'cc': 0}
     },
     'retro-photo': {
-        'name': 'Ricoh Negative Film (理光负片)',
+        'name': 'Olympus EP7 Vivid',
         'matrix': np.array([
-            [848, -54, 230],
-            [169, 641, 214],
-            [66, 278, 680]
+            [1248, -197, -27],
+            [20, 961, 43],
+            [-41, -75, 1140]
         ], dtype=np.float64),
         'curve_gen': gen_curve_neg,
-        'wb': {'lb': 2, 'cc': 0}
+        'wb': {'lb': 0, 'cc': 0}
     },
     'richtone-mono': {
-        'name': 'High Contrast B&W (高对比黑白)',
+        'name': 'Olympus EP7 Portrait',
         'matrix': np.array([
-            [276, 633, 115],
-            [276, 633, 115],
-            [276, 633, 115]
+            [1215, -174, -17],
+            [44, 963, 17],
+            [-20, -51, 1095]
         ], dtype=np.float64),
         'curve_gen': gen_curve_hcbw,
         'wb': {'lb': 0, 'cc': 0}
     },
     'rough-mono': {
-        'name': 'Moriyama Daido B&W (森山大道风)',
+        'name': 'Olympus EP7 Monotone',
         'matrix': np.array([
-            [625, 386, 13],
-            [625, 386, 13],
-            [625, 386, 13]
+            [276, 633, 115],
+            [276, 633, 115],
+            [276, 633, 115]
         ], dtype=np.float64),
         'curve_gen': gen_curve_daido,
         'wb': {'lb': 0, 'cc': 0}
     },
     'watercolor': {
-        'name': 'Leica Steve McCurry Kodachrome (麦凯瑞 Kodachrome)',
+        'name': 'Custom LUT',
         'matrix': np.array([
-            [1118, -62, -32],
-            [-23, 1070, -23],
-            [-45, -29, 1098]
+            [1024, 0, 0],
+            [0, 1024, 0],
+            [0, 0, 1024]
         ], dtype=np.float64),
         'curve_gen': gen_curve_xpro,
         'wb': {'lb': 0, 'cc': 0}
