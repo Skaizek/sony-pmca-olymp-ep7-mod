@@ -302,14 +302,14 @@ def check_menudata_entries(work_dir: str) -> CheckResult:
         sub_items = re.findall(r'<Layer2\b[^>]*ItemId="([^"]+)"', top_body)
         expected = ["pop-color", "retro-photo", "richtone-mono", "rough-mono", "watercolor"]
         if sub_items != expected:
-            violations.append(f"ApplicationTop items do not match expected 5 Ricoh presets! Found: {sub_items}")
+            violations.append(f"ApplicationTop items do not match expected 5 presets! Found: {sub_items}")
 
     if 'ItemId="ApplicationSettings"' in content:
         violations.append("MenuData.xml still contains permanently disabled ApplicationSettings Layer1 item!")
 
     dur = time.time() - start_time
     passed = len(violations) == 0
-    msg = "MenuData.xml strictly pruned to 5 Ricoh presets" if passed else f"{len(violations)} menu entries violations found"
+    msg = "MenuData.xml strictly pruned to 5 presets" if passed else f"{len(violations)} menu entries violations found"
     return CheckResult("MenuData.xml Presets Audit", passed, dur, msg, violations)
 
 
